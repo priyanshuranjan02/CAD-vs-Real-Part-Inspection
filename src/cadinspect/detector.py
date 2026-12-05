@@ -66,6 +66,10 @@ class Config:
     peer_distance_threshold: float = 0.47
     peer_softness: float = 0.05
     global_alignment: bool = True
+    global_rotation_max_deg: float = 5.0       # bounded global in-plane rotation search (+-)
+    global_rotation_step_deg: float = 1.0      # coarse rotation grid step
+    global_rotation_min_gain: float = 0.01     # rotation must beat the best 0-deg fit by this much
+    alignment_coarse_size: int = 400           # long side (px) of the coarse alignment stage
 
     @classmethod
     def from_dict(cls, d: Dict) -> "Config":
@@ -147,7 +151,12 @@ def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: Lis
     fg = (labels > 0).astype(np.uint8)
 
     if cfg.global_alignment:
-        real, info["global_alignment"] = refine_global_alignment(real, regions, fg)
+        real, info["global_alignment"] = refine_global_alignment(
+            real, regions, fg,
+            max_rotation_deg=cfg.global_rotation_max_deg,
+            rotation_step_deg=cfg.global_rotation_step_deg,
+            rotation_min_gain=cfg.global_rotation_min_gain,
+            coarse_size=cfg.alignment_coarse_size)
 
     s = cfg.work_size / max(H, W)
     ws = (int(round(W * s)), int(round(H * s)))

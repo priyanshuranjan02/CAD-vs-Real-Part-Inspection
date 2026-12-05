@@ -29,5 +29,9 @@
   "peer_area_ratio": 2.0,
   "peer_distance_threshold": 0.47,
   "peer_softness": 0.05,
-  "global_alignment": true
+  "global_alignment": true,
+  "global_rotation_max_deg": 5.0,
+  "global_rotation_step_deg": 1.0,
+  "global_rotation_min_gain": 0.01,
+  "alignment_coarse_size": 400
 }
