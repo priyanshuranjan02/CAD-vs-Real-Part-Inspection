@@ -36,6 +36,7 @@ def run_sample(sample: Sample, out_root: Path, cfg: Config, verbose: bool = True
                 "seconds": round(time.time() - t0, 2)}
         write_json(res, out_dir / "report.json", meta)
         write_csv(res, out_dir / "report.csv")
+        res.release_images()        # figures + reports are written; free the image-sized data
         c = res.counts()
         if verbose:
             absent = [p.name for p in res.parts if p.status == ABSENT]

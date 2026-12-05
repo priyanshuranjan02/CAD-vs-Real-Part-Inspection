@@ -85,7 +85,7 @@ def _build_level(real: np.ndarray, regions: List, fg_mask: np.ndarray, size: int
     for r in regions:
         if not r.visible:
             continue
-        m = cv2.resize(r.mask, (w, h), interpolation=cv2.INTER_NEAREST)
+        m = r.resized((w, h))
         if m.sum() < 10:
             continue
         t = contour_template(m, max_points=max_points_per_part)

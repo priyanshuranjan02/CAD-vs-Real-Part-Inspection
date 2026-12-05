@@ -113,8 +113,15 @@ class PartResult:
 class InspectionResult:
     parts: List[PartResult]
     regions: List[PartRegion]
-    real_aligned: np.ndarray
+    real_aligned: Optional[np.ndarray]
     info: Dict
+
+    def release_images(self) -> None:
+        """Drop the image-sized data (part masks, aligned photo) once the figures are
+        rendered; ``parts``, ``info`` and the reports stay available. Keeps batch runs
+        from accumulating hundreds of MB per processed photo."""
+        self.regions = []
+        self.real_aligned = None
 
     def counts(self) -> Dict[str, int]:
         c = {PRESENT: 0, ABSENT: 0, NOT_VISIBLE: 0}
@@ -177,7 +184,7 @@ def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: Lis
             res.reason = ("not in CAD mask - hidden in this view" if r.raw_pixels == 0 else
                           f"only {r.raw_pixels} seam pixels in CAD mask - hidden in this view")
             continue
-        mw = cv2.resize(r.mask, ws, interpolation=cv2.INTER_NEAREST)
+        mw = r.resized(ws)
         if mw.sum() < cfg.min_work_pixels:
             res.reason = "too small in this view to verify"
             continue

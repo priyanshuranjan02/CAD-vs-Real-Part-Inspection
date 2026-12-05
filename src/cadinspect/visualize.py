@@ -10,7 +10,7 @@ Produces, for every real photo:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import cv2
 import numpy as np
@@ -56,7 +56,7 @@ def _rgb(c):
 # --------------------------------------------------------------------------- masks
 def _display_mask(region, pose, scale: float, size: Tuple[int, int]) -> np.ndarray:
     """Part mask at display resolution, optionally moved to its fitted pose."""
-    m = cv2.resize(region.mask * 255, size, interpolation=cv2.INTER_AREA)
+    m = region.resized(size, cv2.INTER_AREA, value=255)
     m = (m > 127).astype(np.uint8)
     if pose is not None:
         cx, cy, dx, dy, rot = pose
@@ -139,7 +139,7 @@ def _panel(base: np.ndarray, res: InspectionResult, statuses, use_pose: bool, sc
         m = _display_mask(reg, pose, scale, (w, h))
         if not m.any():
             continue
-        large = p.cad_visible_pixels > large_frac * reg.mask.size
+        large = p.cad_visible_pixels > large_frac * reg.full_size
         col = STATUS_COLOR[p.status]
         if large:
             # structural part: outer outline only (its holes are where other
@@ -247,7 +247,7 @@ def render_all(res: InspectionResult, cad: np.ndarray, out_dir: Path, real_name:
     crops_dir = out_dir / "crops"
     crops_dir.mkdir(exist_ok=True)
     for p, reg in zip(res.parts, res.regions):
-        if p.status == NOT_VISIBLE or p.cad_visible_pixels > large_frac * reg.mask.size:
+        if p.status == NOT_VISIBLE or p.cad_visible_pixels > large_frac * reg.full_size:
             continue
         x0, y0, x1, y1 = reg.bbox
         pad = int(0.6 * max(x1 - x0, y1 - y0)) + 10
@@ -255,7 +255,7 @@ def render_all(res: InspectionResult, cad: np.ndarray, out_dir: Path, real_name:
         cad_c = cad[Y0:Y1, X0:X1].copy()
         real_c = res.real_aligned[Y0:Y1, X0:X1].copy()
         col = STATUS_COLOR[p.status]
-        m = reg.mask[Y0:Y1, X0:X1]
+        m = reg.window(X0, Y0, X1, Y1)
         cnts, _ = cv2.findContours(m, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
         cv2.drawContours(cad_c, cnts, -1, col, 3, cv2.LINE_AA)
         if p.status == PRESENT and p._pose is not None:
