@@ -19,54 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from cadinspect.detector import ABSENT, NOT_VISIBLE, PRESENT, Config, inspect  # noqa: E402
 from cadinspect.io_utils import discover_samples, read_label_mask, read_part_map  # noqa: E402
 from cadinspect.parts import extract_regions, part_type_key  # noqa: E402
-
-
-# --------------------------------------------------------------------------- helpers
-def _hexagon(cx, cy, r, rot):
-    a = np.deg2rad(rot) + np.arange(6) * np.pi / 3
-    return np.stack([cx + r * np.cos(a), cy + r * np.sin(a)], 1).astype(np.int32)
-
-
-def make_scene(seed=0, W=1200, H=900):
-    rng = np.random.default_rng(seed)
-    labels = np.zeros((H, W), np.int32)
-    parts = [{"Name": "plate", "StencilValue": 1}]
-    cv2.rectangle(labels, (200, 150), (1000, 750), 1, -1)
-    centers = [(330, 280), (870, 280), (600, 450), (330, 620), (870, 620)]
-    v = 2
-    for i, (cx, cy) in enumerate(centers, 1):
-        cv2.circle(labels, (cx, cy), 62, v, -1); parts.append({"Name": f"washer_{i}", "StencilValue": v}); v += 1
-        cv2.fillPoly(labels, [_hexagon(cx, cy, 40, 0)], v); parts.append({"Name": f"bolt_{i}", "StencilValue": v}); v += 1
-    parts.append({"Name": "hidden_nut", "StencilValue": 99})         # not in the mask at all
-
-    # CAD render: flat dark-blue shading
-    cad = np.zeros((H, W, 3), np.uint8)
-    cad[labels == 1] = (110, 80, 40)
-    for k in range(2, v):
-        cad[labels == k] = (30, 30, 30) if k % 2 == 0 else (90, 90, 90)
-
-    # Photo: grey plate on textured background, silver hardware, random bolt rotation
-    real = rng.integers(150, 230, (H, W, 3)).astype(np.uint8)
-    real = cv2.GaussianBlur(real, (0, 0), 3)
-    cv2.rectangle(real, (200, 150), (1000, 750), (128, 128, 125), -1)
-    missing_pair, empty_hole = 2, 5          # washer_2+bolt_2 removed, bolt_5 missing
-    for i, (cx, cy) in enumerate(centers, 1):
-        if i == missing_pair:
-            continue
-        cv2.circle(real, (cx, cy), 62, (185, 185, 180), -1)
-        cv2.circle(real, (cx, cy), 62, (90, 90, 90), 2, cv2.LINE_AA)
-        if i == empty_hole:
-            cv2.circle(real, (cx, cy), 18, (40, 40, 40), -1)
-            continue
-        hexa = _hexagon(cx, cy, 40, rng.uniform(0, 60))
-        cv2.fillPoly(real, [hexa], (215, 215, 212))
-        cv2.polylines(real, [hexa], True, (70, 70, 70), 2, cv2.LINE_AA)
-    real = real.astype(np.float32) + rng.normal(0, 6, real.shape)
-    M = np.float32([[1, 0, 7], [0, 1, -5]])                          # residual misregistration
-    real = cv2.warpAffine(np.clip(real, 0, 255).astype(np.uint8), M, (W, H), borderMode=cv2.BORDER_REFLECT)
-    real = cv2.GaussianBlur(real, (0, 0), 1.0)
-    expected_absent = {"washer_2", "bolt_2", "bolt_5"}
-    return real, cad, labels, parts, expected_absent
+from synthetic import make_scene  # noqa: E402
 
 
 # --------------------------------------------------------------------------- tests
@@ -143,13 +96,19 @@ def test_discovery_both_conventions(tmp_path):
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "data" / "AI_sample_CAD"
+GT = Path(__file__).resolve().parents[1] / "ground_truth" / "sample_ground_truth.json"
 
 
-@pytest.mark.skipif(not SAMPLE.exists(), reason="sample data not copied into data/")
-def test_sample_data_ground_truth():
-    import subprocess
-    root = Path(__file__).resolve().parents[1]
-    r = subprocess.run([sys.executable, str(root / "evaluate.py"), "--data", str(SAMPLE),
-                        "--gt", str(root / "ground_truth" / "sample_ground_truth.json"),
-                        "--out", str(root / "results" / "evaluation.md")], capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
+@pytest.mark.skipif(not SAMPLE.exists(), reason="sample data not copied into data/ (see data/README.md)")
+def test_sample_data_ground_truth(tmp_path, cached_inspect):
+    """Original-five-image evaluation against the hand labels.
+
+    Runs in-process and writes its report ONLY to tmp_path; the shipped results/evaluation.md is
+    never touched (the session guard in conftest.py enforces this).
+    """
+    import evaluate
+    out = tmp_path / "evaluation.md"
+    rc = evaluate.main(["--data", str(SAMPLE), "--gt", str(GT), "--out", str(out)], inspect_fn=cached_inspect)
+    assert rc == 0, out.read_text() if out.exists() else "evaluate.py failed before writing a report"
+    text = out.read_text()
+    assert "Accuracy **100.0%**" in text and "**64**" in text

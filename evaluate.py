@@ -20,7 +20,7 @@ from cadinspect.detector import ABSENT, NOT_VISIBLE, Config, inspect  # noqa: E4
 from cadinspect.io_utils import discover_samples, read_color, read_label_mask, read_part_map  # noqa: E402
 
 
-def main(argv=None) -> int:
+def main(argv=None, inspect_fn=inspect) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=Path("data/AI_sample_CAD"))
     ap.add_argument("--gt", type=Path, default=Path("ground_truth/sample_ground_truth.json"))
@@ -43,7 +43,7 @@ def main(argv=None) -> int:
             if key not in gt:
                 print(f"skip (no ground truth): {key}")
                 continue
-            res = inspect(read_color(rp), cad, labels, pm, cfg)
+            res = inspect_fn(read_color(rp), cad, labels, pm, cfg)
             exp_abs = set(gt[key]["absent"])
             vis = [p for p in res.parts if p.status != NOT_VISIBLE]
             det_abs = {p.name for p in vis if p.status == ABSENT}
