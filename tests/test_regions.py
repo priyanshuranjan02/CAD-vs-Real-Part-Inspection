@@ -97,3 +97,21 @@ def test_release_images_drops_image_sized_data_but_keeps_parts():
     res.release_images()
     assert res.regions == [] and res.real_aligned is None
     assert res.parts[0].name == "p1" and res.counts()["PRESENT"] == 1 and res.info == {"x": 1}
+
+
+def test_precomputed_regions_give_identical_results_and_are_not_modified():
+    from cadinspect.detector import Config, inspect
+    from synthetic import make_scene
+    real, cad, labels, parts, _ = make_scene(0)
+    pm = [{"name": p["Name"], "value": p["StencilValue"]} for p in parts]
+    cfg = Config(work_size=1200)
+    shared = extract_regions(labels, pm, cfg.min_area_frac)
+    snapshot = [(r.bbox, r.area, r.mask.copy()) for r in shared]
+    a = inspect(real, cad, labels, pm, cfg)                      # computes its own regions
+    b = inspect(real, cad, labels, pm, cfg, regions=shared)      # reuses the shared ones
+    c = inspect(real, cad, labels, pm, cfg, regions=shared)      # ...and again (second photo of the same CAD)
+    assert [p.to_dict() for p in a.parts] == [p.to_dict() for p in b.parts] == [p.to_dict() for p in c.parts]
+    b.release_images()                                           # releasing one result must not affect the shared list
+    assert len(shared) == len(snapshot)
+    for r, (bbox, area, mask) in zip(shared, snapshot):
+        assert r.bbox == bbox and r.area == area and np.array_equal(r.mask, mask)

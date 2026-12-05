@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .detector import ABSENT, NOT_VISIBLE, PRESENT, Config, inspect
+from .parts import extract_regions
 from .io_utils import Sample, discover_samples, read_color, read_label_mask, read_part_map
 from .report import write_csv, write_html, write_json
 from .validation import InputValidationError
@@ -51,10 +52,11 @@ def run_sample(sample: Sample, out_root: Path, cfg: Config, verbose: bool = True
         _record_failure(failures, sample, None, e)
         return []
     entries = []
+    regions = extract_regions(labels, part_map, cfg.min_area_frac)   # same for every photo of this CAD
     for rp in sample.real_paths:
         t0 = time.time()
         try:
-            res = inspect(read_color(rp), cad, labels, part_map, cfg)
+            res = inspect(read_color(rp), cad, labels, part_map, cfg, regions=regions)
         except _INPUT_ERRORS as e:
             _record_failure(failures, sample, rp, e)
             continue

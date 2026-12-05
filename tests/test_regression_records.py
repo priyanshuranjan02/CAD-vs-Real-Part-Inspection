@@ -11,6 +11,7 @@ import pytest
 
 from conftest import BASELINE_RECORDS, NO_DATA, ROOT, SAMPLE
 from cadinspect.detector import Config
+from cadinspect.parts import extract_regions
 from cadinspect.io_utils import discover_samples, read_color, read_label_mask, read_part_map
 
 NUMERIC = ["presence_score", "edge_support", "edge_ratio", "peer_distance", "n_peers", "dx_px", "dy_px", "rot_deg"]
@@ -29,11 +30,12 @@ def test_all_160_original_records_unchanged(cached_inspect):
     for s in discover_samples(SAMPLE):
         cad, labels = read_color(s.cad_path), read_label_mask(s.mask_path)
         pm = read_part_map(s.json_path, s.mask_path.name)
+        regions = extract_regions(labels, pm, cfg.min_area_frac)
         for rp in s.real_paths:
             key = f"{s.name}/{rp.stem}"
             if key not in snap:
                 continue
-            res = cached_inspect(read_color(rp), cad, labels, pm, cfg)
+            res = cached_inspect(read_color(rp), cad, labels, pm, cfg, regions=regions)
             assert {p.name for p in res.parts} == set(snap[key]) and len(res.parts) == len(snap[key]), \
                 f"{key}: set of parts changed"
             for p in res.parts:

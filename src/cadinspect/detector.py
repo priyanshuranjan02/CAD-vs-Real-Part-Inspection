@@ -150,7 +150,13 @@ def _lab_hist(lab: np.ndarray, m: np.ndarray) -> Optional[np.ndarray]:
 
 
 def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: List[Dict],
-            cfg: Config = Config()) -> InspectionResult:
+            cfg: Config = Config(), regions: Optional[List[PartRegion]] = None) -> InspectionResult:
+    """Inspect one photo.
+
+    ``regions`` may carry the result of ``extract_regions(labels, part_map, cfg.min_area_frac)``: it
+    depends only on the CAD mask and part list, so batches of photos of the same CAD can compute it
+    once (about 3 s at 12 MP). It is never modified. If omitted it is computed here.
+    """
     info: Dict = {}
     # Fail early and clearly on unusable input (empty/tiny/incompatible images) -- see validation.py
     info["input_geometry"] = validate_inputs(real, cad, labels, cfg.aspect_ratio_tolerance, cfg.min_image_side)
@@ -160,7 +166,8 @@ def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: Lis
         real = cv2.resize(real, (W, H), interpolation=cv2.INTER_AREA)
         info["real_resized_to_cad"] = True
 
-    regions = extract_regions(labels, part_map, cfg.min_area_frac)
+    if regions is None:
+        regions = extract_regions(labels, part_map, cfg.min_area_frac)
     fg = (labels > 0).astype(np.uint8)
 
     if cfg.global_alignment:

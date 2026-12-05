@@ -19,6 +19,7 @@ import pytest
 
 from conftest import BASELINE_RECORDS, GROUND_TRUTH, NO_DATA, SAMPLE
 from cadinspect.detector import ABSENT, NOT_VISIBLE, Config, inspect
+from cadinspect.parts import extract_regions
 from cadinspect.io_utils import read_color, read_label_mask, read_part_map
 from synthetic import make_scene, transform
 
@@ -122,8 +123,10 @@ REAL_CASES = _REAL_ALL if FULL else _REAL_DEFAULT
 
 @functools.lru_cache(maxsize=None)
 def _inputs(folder):
+    """CAD, labels, part map and the (photo-independent) extracted regions, loaded once per sample."""
     d = SAMPLE / folder if folder else SAMPLE
-    return read_color(d / "FG_00.png"), read_label_mask(d / "Mask_00_00.bmp"), read_part_map(d / "0000.json", "Mask_00_00.bmp")
+    labels, pm = read_label_mask(d / "Mask_00_00.bmp"), read_part_map(d / "0000.json", "Mask_00_00.bmp")
+    return read_color(d / "FG_00.png"), labels, pm, extract_regions(labels, pm, Config().min_area_frac)
 
 
 @pytest.mark.skipif(not SAMPLE.exists(), reason=NO_DATA)
@@ -133,12 +136,12 @@ def _inputs(folder):
 def test_real_photo_with_global_transform_keeps_ground_truth(key, variant, ang, tx, ty, sc):
     folder, fname = key.split("/")
     folder = "" if folder == "AI_sample_CAD" else folder
-    cad, labels, pm = _inputs(folder)
+    cad, labels, pm, regions = _inputs(folder)
     gt = {k: v for k, v in json.loads(GROUND_TRUTH.read_text()).items() if not k.startswith("_")}
     base = json.loads(BASELINE_RECORDS.read_text())["records"][f"{key.split('/')[0]}/{Path(fname).stem}"]
     real = read_color((SAMPLE / folder / fname) if folder else (SAMPLE / fname))
-    res = inspect(transform(real, ang, tx, ty, sc), cad, labels, pm, Config.from_dict(
-        json.loads((Path(__file__).resolve().parents[1] / "config" / "default.json").read_text())))
+    cfg = Config.from_dict(json.loads((Path(__file__).resolve().parents[1] / "config" / "default.json").read_text()))
+    res = inspect(transform(real, ang, tx, ty, sc), cad, labels, pm, cfg, regions=regions)
     visible = [p for p in res.parts if p.status != NOT_VISIBLE]
     detected = {p.name for p in visible if p.status == ABSENT}
     assert detected == set(gt[key]["absent"]), f"{variant}: false ABSENT {sorted(detected - set(gt[key]['absent']))}"

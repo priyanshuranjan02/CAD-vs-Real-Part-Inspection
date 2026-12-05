@@ -52,10 +52,10 @@ class CachedInspect:
     def __init__(self):
         self.cache, self.calls = {}, 0
 
-    def __call__(self, real, cad, labels, part_map, cfg):
+    def __call__(self, real, cad, labels, part_map, cfg, regions=None):
         key = (hashlib.md5(real.tobytes()).hexdigest(), repr(cfg))
         if key not in self.cache:
-            res = _inspect(real, cad, labels, part_map, cfg)
+            res = _inspect(real, cad, labels, part_map, cfg, regions=regions)
             res.release_images()            # only parts/info are needed by the callers
             self.cache[key] = res
             self.calls += 1

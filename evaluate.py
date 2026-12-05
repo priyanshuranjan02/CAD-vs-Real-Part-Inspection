@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from cadinspect.detector import ABSENT, NOT_VISIBLE, Config, inspect  # noqa: E402
+from cadinspect.parts import extract_regions  # noqa: E402
 from cadinspect.io_utils import discover_samples, read_color, read_label_mask, read_part_map  # noqa: E402
 
 
@@ -38,12 +39,13 @@ def main(argv=None, inspect_fn=inspect) -> int:
     for s in discover_samples(a.data):
         cad = read_color(s.cad_path); labels = read_label_mask(s.mask_path)
         pm = read_part_map(s.json_path, s.mask_path.name)
+        regions = extract_regions(labels, pm, cfg.min_area_frac)      # shared by all photos of this CAD
         for rp in s.real_paths:
             key = f"{s.name}/{rp.name}"
             if key not in gt:
                 print(f"skip (no ground truth): {key}")
                 continue
-            res = inspect_fn(read_color(rp), cad, labels, pm, cfg)
+            res = inspect_fn(read_color(rp), cad, labels, pm, cfg, regions=regions)
             exp_abs = set(gt[key]["absent"])
             vis = [p for p in res.parts if p.status != NOT_VISIBLE]
             det_abs = {p.name for p in vis if p.status == ABSENT}
