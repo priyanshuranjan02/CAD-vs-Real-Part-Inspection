@@ -1,0 +1,240 @@
+"""Part presence detection: CAD render + stencil mask + part list vs. a real photo.
+
+Decision logic (per part listed in the json)
+--------------------------------------------
+NOT_VISIBLE  The part has no (or only a few seam) pixels in the CAD mask,
+             i.e. it is hidden in this camera view, so the photo cannot
+             confirm or deny it.
+
+For every visible part two independent cues are computed:
+
+1. Geometric cue - contour edge support.
+   Oriented-edge (LINE-MOD style) match of the part's CAD outline against the
+   photo, searching a small window of shift / in-plane rotation to absorb
+   registration error and arbitrary bolt-head rotation. The raw score is
+   normalised by a robust per-image reference (75th percentile over all
+   small parts) so the threshold does not depend on lighting / image
+   contrast. A missing part leaves no edges where its outline should be
+   (painted / plain surface) or edges of a different shape (an empty hole).
+
+2. Photometric cue - consistency with sibling parts.
+   Instances of the same part type (e.g. the five large washers) should
+   look alike in one photo. The Lab colour histogram inside the fitted part
+   outline is compared with the histograms of siblings that passed cue 1;
+   the distance to the closest sibling is used. This catches the case where the spot is covered by clutter or
+   markings that happen to contain edges (cue 1 can be fooled by those).
+
+PRESENT  = cue 1 passes AND (cue 2 passes OR no siblings to compare with)
+ABSENT   = otherwise
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Dict, List, Optional
+
+import cv2
+import numpy as np
+
+from .align import refine_global_alignment
+from .edges import contour_template, gradient_field, pose_matrix, pose_search
+from .parts import PartRegion, extract_regions
+
+PRESENT, ABSENT, NOT_VISIBLE = "PRESENT", "ABSENT", "NOT_VISIBLE"
+
+
+@dataclass
+class Config:
+    work_size: int = 2000              # long side (px) of the working resolution
+    min_area_frac: float = 2e-5        # min visible area of a part (fraction of image)
+    min_work_pixels: int = 25          # min part area at working resolution
+    large_part_frac: float = 0.05      # parts larger than this are "structural" (no rotation search)
+    search_radius_frac: float = 0.25   # translation search radius / part equivalent diameter
+    search_radius_min: int = 4
+    search_radius_max: int = 20
+    large_part_radius: int = 6
+    rotations_deg: tuple = (-30, -20, -10, 0, 10, 20, 30)
+    edge_norm_percentile: float = 97.0
+    orientation_bins: int = 16
+    orientation_selectivity: int = 8
+    response_spread: int = 3
+    reference_percentile: float = 75.0
+    fallback_reference: float = 0.5
+    edge_ratio_threshold: float = 0.62
+    edge_ratio_softness: float = 0.06
+    peer_min_count: int = 2
+    peer_area_ratio: float = 2.0
+    peer_distance_threshold: float = 0.47
+    peer_softness: float = 0.05
+    global_alignment: bool = True
+
+    @classmethod
+    def from_dict(cls, d: Dict) -> "Config":
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        if "rotations_deg" in known:
+            known["rotations_deg"] = tuple(known["rotations_deg"])
+        return cls(**known)
+
+
+@dataclass
+class PartResult:
+    name: str
+    stencil_value: int
+    type_key: str
+    status: str
+    presence_score: Optional[float]
+    reason: str
+    cad_visible_pixels: int
+    cad_raw_pixels: int
+    bbox: Optional[tuple]
+    edge_support: Optional[float] = None
+    edge_ratio: Optional[float] = None
+    peer_distance: Optional[float] = None
+    n_peers: int = 0
+    dx_px: Optional[float] = None
+    dy_px: Optional[float] = None
+    rot_deg: Optional[float] = None
+    # internal (not serialised)
+    _pose: Optional[tuple] = field(default=None, repr=False)
+
+    def to_dict(self) -> Dict:
+        d = asdict(self)
+        d.pop("_pose", None)
+        for k, v in list(d.items()):
+            if isinstance(v, float):
+                d[k] = round(v, 4)
+        return d
+
+
+@dataclass
+class InspectionResult:
+    parts: List[PartResult]
+    regions: List[PartRegion]
+    real_aligned: np.ndarray
+    info: Dict
+
+    def counts(self) -> Dict[str, int]:
+        c = {PRESENT: 0, ABSENT: 0, NOT_VISIBLE: 0}
+        for p in self.parts:
+            c[p.status] += 1
+        return c
+
+
+def _sigmoid(x: float) -> float:
+    return float(1.0 / (1.0 + np.exp(-x)))
+
+
+def _lab_hist(lab: np.ndarray, m: np.ndarray) -> Optional[np.ndarray]:
+    px = lab[m > 0]
+    if len(px) < 20:
+        return None
+    h = np.concatenate([
+        np.histogram(px[:, 0], 16, (0, 256))[0],
+        np.histogram(px[:, 1], 8, (96, 160))[0],
+        np.histogram(px[:, 2], 8, (96, 160))[0],
+    ]).astype(np.float32)
+    return h / h.sum()
+
+
+def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: List[Dict],
+            cfg: Config = Config()) -> InspectionResult:
+    H, W = labels.shape
+    info: Dict = {"cad_size": [W, H], "real_size": [real.shape[1], real.shape[0]]}
+    if real.shape[:2] != (H, W):
+        real = cv2.resize(real, (W, H), interpolation=cv2.INTER_AREA)
+        info["real_resized_to_cad"] = True
+
+    regions = extract_regions(labels, part_map, cfg.min_area_frac)
+    fg = (labels > 0).astype(np.uint8)
+
+    if cfg.global_alignment:
+        real, info["global_alignment"] = refine_global_alignment(real, regions, fg)
+
+    s = cfg.work_size / max(H, W)
+    ws = (int(round(W * s)), int(round(H * s)))
+    real_w = cv2.resize(real, ws, interpolation=cv2.INTER_AREA)
+    fg_w = cv2.resize(fg, ws, interpolation=cv2.INTER_NEAREST)
+    gfield = gradient_field(real_w, fg_w, cfg.edge_norm_percentile)
+    lab_w = cv2.cvtColor(real_w, cv2.COLOR_BGR2LAB)
+    info["work_scale"] = round(s, 5)
+
+    # ---- pass 1: geometric cue for every visible part -------------------------
+    work: Dict[int, Dict] = {}
+    results: List[PartResult] = []
+    total_w = ws[0] * ws[1]
+    for i, r in enumerate(regions):
+        res = PartResult(r.name, r.value, r.type_key, NOT_VISIBLE, None, "", r.area, r.raw_pixels, r.bbox)
+        results.append(res)
+        if not r.visible:
+            res.reason = ("not in CAD mask - hidden in this view" if r.raw_pixels == 0 else
+                          f"only {r.raw_pixels} seam pixels in CAD mask - hidden in this view")
+            continue
+        mw = cv2.resize(r.mask, ws, interpolation=cv2.INTER_NEAREST)
+        if mw.sum() < cfg.min_work_pixels:
+            res.reason = "too small in this view to verify"
+            continue
+        tpl = contour_template(mw)
+        eqd = 2.0 * np.sqrt(mw.sum() / np.pi)
+        large = mw.sum() > cfg.large_part_frac * total_w
+        if large:
+            radius, rots = cfg.large_part_radius, (0,)
+        else:
+            radius = int(np.clip(cfg.search_radius_frac * eqd, cfg.search_radius_min, cfg.search_radius_max))
+            rots = cfg.rotations_deg
+        pm = pose_search(gfield, tpl, radius, rots, cfg.orientation_bins,
+                         cfg.orientation_selectivity, cfg.response_spread)
+        A = pose_matrix(tpl.cx, tpl.cy, pm.dx, pm.dy, pm.rot)
+        fitted = cv2.warpAffine(mw, A, ws, flags=cv2.INTER_NEAREST)
+        fitted = cv2.erode(fitted, np.ones((3, 3), np.uint8))
+        work[i] = {"large": large, "pose": pm, "tpl": tpl, "hist": _lab_hist(lab_w, fitted),
+                   "area_w": int(mw.sum())}
+        res.edge_support = pm.score
+        res.dx_px, res.dy_px, res.rot_deg = pm.dx / s, pm.dy / s, float(np.rad2deg(pm.rot))
+        res._pose = (tpl.cx / s, tpl.cy / s, pm.dx / s, pm.dy / s, pm.rot)
+
+    small_scores = [results[i].edge_support for i, w in work.items() if not w["large"]]
+    if len(small_scores) >= 3:
+        ref = float(np.percentile(small_scores, cfg.reference_percentile))
+    else:
+        ref = cfg.fallback_reference
+    ref = max(ref, 0.15)
+    info["edge_reference"] = round(ref, 4)
+
+    geo_pass = {}
+    for i in work:
+        r = results[i]
+        r.edge_ratio = min(r.edge_support / ref, 1.5)
+        geo_pass[i] = r.edge_ratio >= cfg.edge_ratio_threshold
+
+    # ---- pass 2: photometric sibling-consistency cue -------------------------
+    for i, w in work.items():
+        r = results[i]
+        g_score = _sigmoid((r.edge_ratio - cfg.edge_ratio_threshold) / cfg.edge_ratio_softness)
+        p_score = 1.0
+        peers = [j for j in work if j != i and geo_pass[j]
+                 and results[j].type_key == r.type_key
+                 and 1.0 / cfg.peer_area_ratio <= work[j]["area_w"] / w["area_w"] <= cfg.peer_area_ratio
+                 and work[j]["hist"] is not None]
+        r.n_peers = len(peers)
+        peer_ok = True
+        if w["hist"] is not None and len(peers) >= cfg.peer_min_count:
+            # distance to the *closest* sibling: a genuine part should closely
+            # resemble at least one other instance, even if lighting varies
+            # across the assembly.
+            r.peer_distance = float(min(0.5 * np.abs(w["hist"] - work[j]["hist"]).sum() for j in peers))
+            p_score = _sigmoid((cfg.peer_distance_threshold - r.peer_distance) / cfg.peer_softness)
+            peer_ok = r.peer_distance <= cfg.peer_distance_threshold
+        r.presence_score = g_score * p_score
+        if geo_pass[i] and peer_ok:
+            r.status = PRESENT
+            r.reason = "outline edges found in photo"
+            if r.peer_distance is not None:
+                r.reason += f" and looks like its {r.n_peers} sibling(s)"
+        else:
+            r.status = ABSENT
+            why = []
+            if not geo_pass[i]:
+                why.append(f"weak edge support along CAD outline ({r.edge_ratio:.2f} of reference)")
+            if not peer_ok:
+                why.append(f"appearance differs from sibling parts (distance {r.peer_distance:.2f})")
+            r.reason = "; ".join(why)
+    return InspectionResult(results, regions, real, info)

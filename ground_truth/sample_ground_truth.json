@@ -1,0 +1,23 @@
+{
+  "_comment": "Hand-labelled by visually inspecting each real photo against the CAD render. Every part that is visible in the CAD view and not listed under 'absent' is expected to be PRESENT.",
+  "AI_sample_CAD/BG_00.png": {
+    "description": "Reference photo - complete assembly",
+    "absent": []
+  },
+  "AI_sample_CAD/BG_00_TestImage.png": {
+    "description": "Top-right bolt and its washer removed (area painted over)",
+    "absent": ["large_washer_1", "hex nut style 1 gradeab_iso-7_BRep_1.021"]
+  },
+  "AI_sample_CAD/BG_00_TestImage2.png": {
+    "description": "Top-right bolt + washer moved / rotated - still present (relevant to Problem Statement 2)",
+    "absent": []
+  },
+  "AI_sample_CAD/BG_00_TestImage3.png": {
+    "description": "Top-left bolt head removed (scribbled over); its washer is still there",
+    "absent": ["hex nut style 1 gradeab_iso-7_BRep_1.017"]
+  },
+  "TestCase2/BG_00.png": {
+    "description": "Two upper bolts of the centre plate missing (empty holes visible)",
+    "absent": ["Bolts_M8_2", "Bolts_M8_1"]
+  }
+}

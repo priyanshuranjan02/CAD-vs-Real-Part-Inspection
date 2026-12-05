@@ -1,0 +1,13 @@
+digraph PS1 {
+  graph [rankdir=LR, fontname="DejaVu Sans", nodesep=0.3, ranksep=0.35, pad=0.25];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10.5, fillcolor="#ffffff", color="#5b6470", margin="0.15,0.07"];
+  edge [color="#5b6470", arrowsize=0.7];
+  in   [label="Inputs\nreal photo, CAD render,\nstencil mask, part json", fillcolor="#d6e6f7"];
+  mask [label="1. Part regions\ndecode mask, remove\nseam pixels, flag parts\nnot visible in this view"];
+  al   [label="2. Global alignment\nmatch all part outlines\nto photo edges\n(shift + zoom)"];
+  geo  [label="3. Geometric cue\noriented-edge support of\neach part outline, local\nshift/rotation search"];
+  pho  [label="4. Photometric cue\ncolour similarity to\nsibling parts of the\nsame type"];
+  dec  [label="5. Decision\nPRESENT / ABSENT /\nNOT VISIBLE + score\n+ reason", fillcolor="#fde2e2", color="#c0392b"];
+  out  [label="Outputs\nCAD|Real overlays,\nabsent highlights,\nJSON / CSV / HTML", fillcolor="#d7efdc"];
+  in -> mask -> al -> geo -> pho -> dec -> out;
+}

@@ -1,0 +1,6 @@
+sample,real_image,present,absent,not_visible,absent_parts
+AI_sample_CAD,BG_00.png,14,0,18,
+AI_sample_CAD,BG_00_TestImage.png,12,2,18,large_washer_1; hex nut style 1 gradeab_iso-7_BRep_1.021
+AI_sample_CAD,BG_00_TestImage2.png,14,0,18,
+AI_sample_CAD,BG_00_TestImage3.png,13,1,18,hex nut style 1 gradeab_iso-7_BRep_1.017
+TestCase2,BG_00.png,6,2,24,Bolts_M8_2; Bolts_M8_1

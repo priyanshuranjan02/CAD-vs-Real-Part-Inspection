@@ -1,0 +1,33 @@
+stencil_value,name,status,presence_score,edge_support,edge_ratio,peer_distance,n_peers,dx_px,dy_px,rot_deg,cad_visible_pixels,cad_raw_pixels,reason
+1,side_cover,NOT_VISIBLE,,,,,0,,,,0,4333,only 4333 seam pixels in CAD mask - hidden in this view
+2,box,PRESENT,0.9994,0.5958,1.0689,,0,4.032,-2.016,0.0,2672128,2672169,outline edges found in photo
+3,slanted_plate,NOT_VISIBLE,,,,,0,,,,0,358,only 358 seam pixels in CAD mask - hidden in this view
+4,small_washer_2,NOT_VISIBLE,,,,,0,,,,0,700,only 700 seam pixels in CAD mask - hidden in this view
+5,small_washer_1,NOT_VISIBLE,,,,,0,,,,0,531,only 531 seam pixels in CAD mask - hidden in this view
+6,large_washer_5,PRESENT,0.9966,0.5434,0.9748,0.1051,3,2.016,8.064,0.0,13900,14443,outline edges found in photo and looks like its 3 sibling(s)
+7,large_washer_4,PRESENT,0.9795,0.476,0.8539,0.1051,2,-10.08,-2.016,10.0,25265,25535,outline edges found in photo and looks like its 2 sibling(s)
+8,large_washer_3,PRESENT,0.9845,0.5115,0.9176,0.2325,2,22.176,2.016,0.0,12519,12775,outline edges found in photo and looks like its 2 sibling(s)
+9,large_washer_2,PRESENT,0.9976,0.5902,1.0588,0.1534,3,6.048,2.016,0.0,17053,17200,outline edges found in photo and looks like its 3 sibling(s)
+10,large_washer_1,ABSENT,0.0001,0.0552,0.0991,0.43,4,40.32,8.064,0.0,23389,23418,weak edge support along CAD outline (0.10 of reference)
+11,M10_nuts_5,NOT_VISIBLE,,,,,0,,,,0,291,only 291 seam pixels in CAD mask - hidden in this view
+12,M10_nuts_4,NOT_VISIBLE,,,,,0,,,,0,211,only 211 seam pixels in CAD mask - hidden in this view
+13,M10_nuts_3,NOT_VISIBLE,,,,,0,,,,0,199,only 199 seam pixels in CAD mask - hidden in this view
+14,M10_nuts_2,NOT_VISIBLE,,,,,0,,,,0,72,only 72 seam pixels in CAD mask - hidden in this view
+15,M10_nuts_1,NOT_VISIBLE,,,,,0,,,,0,105,only 105 seam pixels in CAD mask - hidden in this view
+16,M8_nuts_3,PRESENT,0.9654,0.4569,0.8197,,0,10.08,-24.192,0.0,6476,6916,outline edges found in photo
+17,M8_nuts_6,NOT_VISIBLE,,,,,0,,,,0,267,only 267 seam pixels in CAD mask - hidden in this view
+18,M8_nuts_5,NOT_VISIBLE,,,,,0,,,,0,114,only 114 seam pixels in CAD mask - hidden in this view
+19,M8_nuts_4,NOT_VISIBLE,,,,,0,,,,0,84,only 84 seam pixels in CAD mask - hidden in this view
+20,M8_nuts_1,NOT_VISIBLE,,,,,0,,,,0,394,only 394 seam pixels in CAD mask - hidden in this view
+21,M8_nuts_2,NOT_VISIBLE,,,,,0,,,,0,109,only 109 seam pixels in CAD mask - hidden in this view
+22,hex nut style 1 gradeab_iso-7_BRep_1.019,PRESENT,0.9795,0.5057,0.9072,0.251,3,8.064,6.048,20.0,20255,20258,outline edges found in photo and looks like its 3 sibling(s)
+23,hex nut style 1 gradeab_iso-7_BRep_1.020,PRESENT,0.9975,0.5574,1.0,0.1088,3,-34.272,-12.096,30.0,24809,24811,outline edges found in photo and looks like its 3 sibling(s)
+24,hex nut style 1 gradeab_iso-7_BRep_1.021,ABSENT,0.0002,0.0625,0.1121,0.4116,4,38.304,12.096,0.0,30682,30763,weak edge support along CAD outline (0.11 of reference)
+25,hex nut style 1 gradeab_iso-7_BRep_1.017,PRESENT,0.8541,0.4777,0.8569,0.3747,3,-16.128,6.048,30.0,31493,31493,outline edges found in photo and looks like its 3 sibling(s)
+26,hex nut style 1 gradeab_iso-7_BRep_1.018,PRESENT,0.997,0.5497,0.9862,0.1088,3,-2.016,2.016,20.0,20102,20102,outline edges found in photo and looks like its 3 sibling(s)
+27,hex nut style 1 gradeab_iso-7_BRep_1.003,PRESENT,1.0,0.7008,1.2572,,1,2.016,0.0,10.0,3107,3107,outline edges found in photo
+28,hex nut style 1 gradeab_iso-7_BRep_1.004,NOT_VISIBLE,,,,,0,,,,0,18,only 18 seam pixels in CAD mask - hidden in this view
+29,hex nut style 1 gradeab_iso-7_BRep_1.001,NOT_VISIBLE,,,,,0,,,,0,0,not in CAD mask - hidden in this view
+30,hex nut style 1 gradeab_iso-7_BRep_1.002,NOT_VISIBLE,,,,,0,,,,0,0,not in CAD mask - hidden in this view
+31,hex nut style 1 gradeab_iso-7_BRep_1.027,NOT_VISIBLE,,,,,0,,,,0,0,not in CAD mask - hidden in this view
+32,hex nut style 1 gradeab_iso-7_BRep_1.028,PRESENT,0.9994,0.5935,1.0648,,1,2.016,0.0,10.0,5553,5565,outline edges found in photo

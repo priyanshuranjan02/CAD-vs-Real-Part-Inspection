@@ -1,0 +1,42 @@
+[
+  {
+    "sample": "AI_sample_CAD",
+    "real_image": "BG_00.png",
+    "present": 14,
+    "absent": 0,
+    "not_visible": 18,
+    "absent_parts": ""
+  },
+  {
+    "sample": "AI_sample_CAD",
+    "real_image": "BG_00_TestImage.png",
+    "present": 12,
+    "absent": 2,
+    "not_visible": 18,
+    "absent_parts": "large_washer_1; hex nut style 1 gradeab_iso-7_BRep_1.021"
+  },
+  {
+    "sample": "AI_sample_CAD",
+    "real_image": "BG_00_TestImage2.png",
+    "present": 14,
+    "absent": 0,
+    "not_visible": 18,
+    "absent_parts": ""
+  },
+  {
+    "sample": "AI_sample_CAD",
+    "real_image": "BG_00_TestImage3.png",
+    "present": 13,
+    "absent": 1,
+    "not_visible": 18,
+    "absent_parts": "hex nut style 1 gradeab_iso-7_BRep_1.017"
+  },
+  {
+    "sample": "TestCase2",
+    "real_image": "BG_00.png",
+    "present": 6,
+    "absent": 2,
+    "not_visible": 24,
+    "absent_parts": "Bolts_M8_2; Bolts_M8_1"
+  }
+]

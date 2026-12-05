@@ -1,0 +1,33 @@
+{
+  "_comment": "Tuning parameters for cadinspect. Working-resolution pixel values refer to an image whose long side is work_size.",
+  "work_size": 2000,
+  "min_area_frac": 2e-05,
+  "min_work_pixels": 25,
+  "large_part_frac": 0.05,
+  "search_radius_frac": 0.25,
+  "search_radius_min": 4,
+  "search_radius_max": 20,
+  "large_part_radius": 6,
+  "rotations_deg": [
+    -30,
+    -20,
+    -10,
+    0,
+    10,
+    20,
+    30
+  ],
+  "edge_norm_percentile": 97.0,
+  "orientation_bins": 16,
+  "orientation_selectivity": 8,
+  "response_spread": 3,
+  "reference_percentile": 75.0,
+  "fallback_reference": 0.5,
+  "edge_ratio_threshold": 0.62,
+  "edge_ratio_softness": 0.06,
+  "peer_min_count": 2,
+  "peer_area_ratio": 2.0,
+  "peer_distance_threshold": 0.47,
+  "peer_softness": 0.05,
+  "global_alignment": true
+}
