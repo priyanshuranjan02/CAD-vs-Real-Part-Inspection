@@ -38,6 +38,7 @@ import numpy as np
 from .align import refine_global_alignment
 from .edges import contour_template, gradient_field, pose_matrix, pose_search
 from .parts import PartRegion, extract_regions
+from .validation import validate_inputs
 
 PRESENT, ABSENT, NOT_VISIBLE = "PRESENT", "ABSENT", "NOT_VISIBLE"
 
@@ -70,6 +71,8 @@ class Config:
     global_rotation_step_deg: float = 1.0      # coarse rotation grid step
     global_rotation_min_gain: float = 0.01     # rotation must beat the best 0-deg fit by this much
     alignment_coarse_size: int = 400           # long side (px) of the coarse alignment stage
+    aspect_ratio_tolerance: float = 0.01       # max relative aspect-ratio difference photo vs CAD render
+    min_image_side: int = 64                   # images with a shorter side than this are rejected
 
     @classmethod
     def from_dict(cls, d: Dict) -> "Config":
@@ -148,8 +151,11 @@ def _lab_hist(lab: np.ndarray, m: np.ndarray) -> Optional[np.ndarray]:
 
 def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: List[Dict],
             cfg: Config = Config()) -> InspectionResult:
+    info: Dict = {}
+    # Fail early and clearly on unusable input (empty/tiny/incompatible images) -- see validation.py
+    info["input_geometry"] = validate_inputs(real, cad, labels, cfg.aspect_ratio_tolerance, cfg.min_image_side)
     H, W = labels.shape
-    info: Dict = {"cad_size": [W, H], "real_size": [real.shape[1], real.shape[0]]}
+    info.update({"cad_size": [W, H], "real_size": [real.shape[1], real.shape[0]]})
     if real.shape[:2] != (H, W):
         real = cv2.resize(real, (W, H), interpolation=cv2.INTER_AREA)
         info["real_resized_to_cad"] = True

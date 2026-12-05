@@ -25,6 +25,8 @@ from typing import Dict, List, Optional
 import cv2
 import numpy as np
 
+from .validation import InputValidationError
+
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 
 
@@ -74,11 +76,23 @@ def discover_samples(root: Path) -> List[Sample]:
     return samples
 
 
+def _imread_checked(path: Path, what: str) -> np.ndarray:
+    """cv2.imread with errors that say what is actually wrong."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"{what} file not found: {path}")
+    if path.stat().st_size == 0:
+        raise InputValidationError(f"{what} file is empty (0 bytes): {path}")
+    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if img is None or img.size == 0:
+        raise InputValidationError(
+            f"{what} file cannot be decoded as an image (corrupt, truncated or unsupported format): {path}")
+    return img
+
+
 def read_color(path: Path) -> np.ndarray:
     """Read an image as 8-bit BGR (alpha composited over black if present)."""
-    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
-    if img is None:
-        raise FileNotFoundError(f"Cannot read image: {path}")
+    img = _imread_checked(path, "Image")
     if img.dtype != np.uint8:
         img = cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
     if img.ndim == 2:
@@ -97,9 +111,7 @@ def read_label_mask(path: Path) -> np.ndarray:
     stores it in the red channel of a 24-bit BMP). Packed RGB ids are also
     handled as a fallback.
     """
-    m = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
-    if m is None:
-        raise FileNotFoundError(f"Cannot read mask: {path}")
+    m = _imread_checked(path, "Mask")
     if m.ndim == 2:
         return m.astype(np.int32)
     m = m[..., :3].astype(np.int32)  # B, G, R
@@ -120,8 +132,13 @@ def read_part_map(path: Path, mask_name: Optional[str] = None) -> List[Dict]:
       [{"Name": .., "StencilValue": ..}, ...]
       {"<part name>": <pixel value>, ...}
     """
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        raise InputValidationError(f"Part-map json is not valid JSON ({e}): {path}") from e
+    except UnicodeDecodeError as e:
+        raise InputValidationError(f"Part-map json is not valid UTF-8 text ({e.reason}): {path}") from e
     entries = None
     if isinstance(data, list):
         entries = data
@@ -135,7 +152,7 @@ def read_part_map(path: Path, mask_name: Optional[str] = None) -> List[Dict]:
         elif all(isinstance(v, (int, float)) for v in data.values()):
             entries = [{"Name": k, "StencilValue": int(v)} for k, v in data.items()]
     if entries is None:
-        raise ValueError(f"Unrecognised part-map json layout: {path}")
+        raise InputValidationError(f"Unrecognised part-map json layout: {path}")
     parts = []
     for e in entries:
         name = e.get("Name") or e.get("name") or e.get("PartName")

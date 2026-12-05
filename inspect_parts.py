@@ -52,10 +52,16 @@ def main(argv=None) -> int:
     else:
         ap.error("give either --data, or all of --real --cad --mask --json")
 
-    entries = run(samples, a.out, cfg, html=not a.no_html)
+    failures = []
+    entries = run(samples, a.out, cfg, html=not a.no_html, failures=failures)
     print(f"\nResults written to: {a.out.resolve()}")
-    if not a.no_html:
+    if entries and not a.no_html:
         print(f"Open the report:    {(a.out / 'index.html').resolve()}")
+    if failures:
+        a.out.mkdir(parents=True, exist_ok=True)
+        (a.out / "skipped_inputs.json").write_text(json.dumps(failures, indent=2), encoding="utf-8")
+        print(f"\n{len(failures)} input(s) could not be processed (details above and in "
+              f"{(a.out / 'skipped_inputs.json').resolve()}); exit code 2.", file=sys.stderr)
 
     if a.show:
         import cv2
@@ -68,7 +74,7 @@ def main(argv=None) -> int:
             print("Press any key in the image window to continue...")
             cv2.waitKey(0)
             cv2.destroyAllWindows()
-    return 0
+    return 2 if failures else 0
 
 
 if __name__ == "__main__":

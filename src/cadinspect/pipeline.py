@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -11,6 +12,7 @@ from typing import Dict, List, Optional
 from .detector import ABSENT, NOT_VISIBLE, PRESENT, Config, inspect
 from .io_utils import Sample, discover_samples, read_color, read_label_mask, read_part_map
 from .report import write_csv, write_html, write_json
+from .validation import InputValidationError
 from .visualize import render_all
 
 
@@ -18,16 +20,44 @@ def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_\-]+", "_", s).strip("_")
 
 
-def run_sample(sample: Sample, out_root: Path, cfg: Config, verbose: bool = True) -> List[Dict]:
-    cad = read_color(sample.cad_path)
-    labels = read_label_mask(sample.mask_path)
-    part_map = read_part_map(sample.json_path, sample.mask_path.name)
-    if labels.shape != cad.shape[:2]:
-        raise ValueError(f"Mask {labels.shape} and CAD render {cad.shape[:2]} sizes differ")
+_INPUT_ERRORS = (InputValidationError, FileNotFoundError)
+
+
+def _record_failure(failures: Optional[List[Dict]], sample: Sample, real: Optional[Path], err: Exception) -> None:
+    """Re-raise unless the caller collects failures; then report loudly and let the batch continue."""
+    if failures is None:
+        raise err
+    failures.append({"sample": sample.name, "real_image": str(real) if real else None,
+                     "error": str(err), "error_type": type(err).__name__})
+    print(f"[{sample.name}] SKIPPED {real.name if real else 'sample'}: {err}", file=sys.stderr)
+
+
+def run_sample(sample: Sample, out_root: Path, cfg: Config, verbose: bool = True,
+               failures: Optional[List[Dict]] = None) -> List[Dict]:
+    """Inspect every real photo of one sample.
+
+    Unusable inputs raise ``InputValidationError`` / ``FileNotFoundError``; if ``failures`` is a list
+    they are instead appended to it (with the reason) and processing continues with the next photo.
+    """
+    try:
+        cad = read_color(sample.cad_path)
+        labels = read_label_mask(sample.mask_path)
+        part_map = read_part_map(sample.json_path, sample.mask_path.name)
+        if labels.shape != cad.shape[:2]:
+            raise InputValidationError(
+                f"the stencil mask {labels.shape[::-1]} and the CAD render {cad.shape[1::-1]} "
+                "must have identical pixel dimensions (width, height)")
+    except _INPUT_ERRORS as e:
+        _record_failure(failures, sample, None, e)
+        return []
     entries = []
     for rp in sample.real_paths:
         t0 = time.time()
-        res = inspect(read_color(rp), cad, labels, part_map, cfg)
+        try:
+            res = inspect(read_color(rp), cad, labels, part_map, cfg)
+        except _INPUT_ERRORS as e:
+            _record_failure(failures, sample, rp, e)
+            continue
         out_dir = out_root / _slug(sample.name) / _slug(rp.stem)
         out_dir.mkdir(parents=True, exist_ok=True)
         files = render_all(res, cad, out_dir, rp.name, large_frac=cfg.large_part_frac)
@@ -49,13 +79,13 @@ def run_sample(sample: Sample, out_root: Path, cfg: Config, verbose: bool = True
 
 
 def run(samples: List[Sample], out_root: Path, cfg: Optional[Config] = None, html: bool = True,
-        verbose: bool = True) -> List[Dict]:
+        verbose: bool = True, failures: Optional[List[Dict]] = None) -> List[Dict]:
     cfg = cfg or Config()
     out_root = Path(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
     entries: List[Dict] = []
     for s in samples:
-        entries += run_sample(s, out_root, cfg, verbose)
+        entries += run_sample(s, out_root, cfg, verbose, failures)
     # batch summary
     rows = []
     for e in entries:
@@ -74,7 +104,7 @@ def run(samples: List[Sample], out_root: Path, cfg: Optional[Config] = None, htm
     return entries
 
 
-def run_folder(data_root: Path, out_root: Path, cfg: Optional[Config] = None, **kw) -> List[Dict]:
+def run_folder(data_root: Path, out_root: Path, cfg: Optional[Config] = None, **kw) -> List[Dict]:  # kw: html, verbose, failures
     samples = discover_samples(Path(data_root))
     if not samples:
         raise SystemExit(f"No samples found under {data_root}. Expected a CAD render, a mask, "

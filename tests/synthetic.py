@@ -58,3 +58,20 @@ def transform(img, angle_deg=0.0, tx=0.0, ty=0.0, scale=1.0):
     M = cv2.getRotationMatrix2D((W / 2, H / 2), angle_deg, scale)
     M[:, 2] += [tx, ty]
     return cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def write_sample_files(folder, seed=0, real_name="BG_00.png", real=None):
+    """Write a synthetic scene to disk in the sample-folder layout (FG_/Mask_/json/BG_).
+
+    Returns the set of part names that are truly absent in the photo."""
+    import json
+    real0, cad, labels, parts, expected = make_scene(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(folder / "FG_00.png"), cad)
+    m = np.zeros(labels.shape + (3,), np.uint8)
+    m[..., 2] = labels.astype(np.uint8)                       # stencil value in the red channel (BGR)
+    cv2.imwrite(str(folder / "Mask_00_00.bmp"), m)
+    (folder / "0000.json").write_text(json.dumps({"Mask_00_00.bmp": [
+        {"NodeId": i, "Name": p["Name"], "StencilValue": p["StencilValue"]} for i, p in enumerate(parts)]}))
+    cv2.imwrite(str(folder / real_name), real0 if real is None else real)
+    return expected
