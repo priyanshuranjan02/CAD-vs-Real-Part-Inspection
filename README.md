@@ -43,6 +43,25 @@ The project addresses two problem statements:
 
 *Example inspection result: green indicates present components and red indicates absent components.*
 
+### Visual Results Gallery
+
+The following committed outputs demonstrate how the detector handles complete and incomplete assemblies. Green highlights indicate components classified as present; red highlights indicate components classified as absent.
+
+| Complete assembly | Missing bolt and washer |
+|---|---|
+| ![Complete assembly inspection](results/AI_sample_CAD/BG_00/3_overview.jpg) | ![Missing bolt and washer inspection](results/AI_sample_CAD/BG_00_TestImage/3_overview.jpg) |
+| **All expected visible components detected** | **Missing components highlighted in the inspection output** |
+
+### Additional Missing-Part Scenario
+
+![Two missing upper plate bolts](results/TestCase2/BG_00/3_overview.jpg)
+
+**Two upper plate bolts missing.**
+
+Separate overlays: [Present components](results/AI_sample_CAD/BG_00_TestImage/1_present.jpg) · [Absent components](results/AI_sample_CAD/BG_00_TestImage/2_absent.jpg)
+
+---
+
 ### PS1 – Part Presence Inspection
 
 The inspection pipeline follows these steps:
