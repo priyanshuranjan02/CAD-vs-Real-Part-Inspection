@@ -16,7 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from cadinspect.detector import ABSENT, NOT_VISIBLE, Config, inspect  # noqa: E402
+from cadinspect.config_schema import ConfigError  # noqa: E402
+from cadinspect.detector import ABSENT, NOT_VISIBLE, inspect, resolve_config  # noqa: E402
 from cadinspect.parts import extract_regions  # noqa: E402
 from cadinspect.io_utils import discover_samples, read_color, read_label_mask, read_part_map  # noqa: E402
 
@@ -25,10 +26,15 @@ def main(argv=None, inspect_fn=inspect) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=Path("data/AI_sample_CAD"))
     ap.add_argument("--gt", type=Path, default=Path("ground_truth/sample_ground_truth.json"))
-    ap.add_argument("--config", type=Path, default=Path(__file__).resolve().parent / "config" / "default.json")
+    ap.add_argument("--config", type=Path, default=None,
+                    help="JSON config (default: config/default.json). A given file must exist and be valid.")
     ap.add_argument("--out", type=Path, default=Path("results/evaluation.md"))
     a = ap.parse_args(argv)
-    cfg = Config.from_dict(json.loads(a.config.read_text())) if a.config.exists() else Config()
+    try:
+        cfg = resolve_config(a.config)
+    except ConfigError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     gt = {k: v for k, v in json.loads(a.gt.read_text()).items() if not k.startswith("_")}
 
     tp = fp = fn = tn = 0

@@ -21,7 +21,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from cadinspect.detector import Config  # noqa: E402
+from cadinspect.config_schema import ConfigError  # noqa: E402
+from cadinspect.detector import resolve_config  # noqa: E402
 from cadinspect.io_utils import Sample, discover_samples  # noqa: E402
 from cadinspect.pipeline import run  # noqa: E402
 
@@ -34,14 +35,17 @@ def main(argv=None) -> int:
     ap.add_argument("--mask", type=Path, help="stencil mask image generated from the CAD model")
     ap.add_argument("--json", type=Path, help="json with part names -> stencil pixel values")
     ap.add_argument("--out", type=Path, default=Path("results"), help="output folder (default: results)")
-    ap.add_argument("--config", type=Path, default=Path(__file__).resolve().parent / "config" / "default.json")
+    ap.add_argument("--config", type=Path, default=None,
+                    help="JSON config (default: config/default.json). A given file must exist and be valid.")
     ap.add_argument("--no-html", action="store_true", help="skip the HTML report")
     ap.add_argument("--show", action="store_true", help="display result figures in a window")
     a = ap.parse_args(argv)
 
-    cfg = Config()
-    if a.config and a.config.exists():
-        cfg = Config.from_dict(json.loads(a.config.read_text(encoding="utf-8")))
+    try:
+        cfg = resolve_config(a.config)
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
     if a.data:
         samples = discover_samples(a.data)

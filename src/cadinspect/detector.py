@@ -29,13 +29,18 @@ ABSENT   = otherwise
 """
 from __future__ import annotations
 
+import collections.abc
+import dataclasses
+import json
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Dict, List, Optional
 
 import cv2
 import numpy as np
 
 from .align import refine_global_alignment
+from .config_schema import RULES, ConfigError, raise_if_problems, unknown_key_problems, validate_values
 from .edges import contour_template, gradient_field, pose_matrix, pose_search
 from .parts import PartRegion, extract_regions
 from .validation import validate_inputs
@@ -75,12 +80,55 @@ class Config:
     aspect_ratio_tolerance: float = 0.01       # max relative aspect-ratio difference photo vs CAD render
     min_image_side: int = 64                   # images with a shorter side than this are rejected
 
+    def __post_init__(self):
+        defaults = {f.name: f.default for f in dataclasses.fields(self)}
+        values, problems = validate_values({f: getattr(self, f) for f in defaults}, defaults)
+        raise_if_problems(problems)                      # never silently fall back to defaults
+        for k, v in values.items():
+            object.__setattr__(self, k, v)
+
     @classmethod
     def from_dict(cls, d: Dict) -> "Config":
-        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
-        if "rotations_deg" in known:
-            known["rotations_deg"] = tuple(known["rotations_deg"])
-        return cls(**known)
+        """Build a validated Config from a mapping (e.g. parsed JSON).
+
+        Unknown keys are rejected (keys starting with ``_`` are comments), values are range- and
+        type-checked, and all problems are reported together in one ``ConfigError``.
+        """
+        if not isinstance(d, collections.abc.Mapping):
+            raise ConfigError(f"Invalid configuration: expected a JSON object of parameter values, got {type(d).__name__}.")
+        defaults = {f.name: f.default for f in dataclasses.fields(cls)}
+        problems = unknown_key_problems([k for k in d if k not in defaults], defaults)
+        known = {k: v for k, v in d.items() if k in defaults}
+        values, more = validate_values({**defaults, **known}, defaults)
+        raise_if_problems(problems + more)
+        return cls(**{k: values[k] for k in known})
+
+    @classmethod
+    def from_file(cls, path) -> "Config":
+        """Load and validate a JSON config file; a missing or malformed file is an error."""
+        path = Path(path)
+        if not path.is_file():
+            raise ConfigError(f"Configuration file not found: {path}")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise ConfigError(f"Configuration file is not valid JSON ({e}): {path}") from e
+        try:
+            return cls.from_dict(data)
+        except ConfigError as e:
+            raise ConfigError(f"{e}\n  (in {path})") from None
+
+
+assert set(RULES) == {f.name for f in dataclasses.fields(Config)}, "every Config field needs a validation rule"
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "default.json"
+
+
+def resolve_config(path: Optional[Path] = None) -> Config:
+    """Config for the command-line tools. An explicitly requested file must exist and be valid; with no
+    request the shipped config/default.json is used (or the built-in defaults if it is not present)."""
+    if path is not None:
+        return Config.from_file(path)
+    return Config.from_file(DEFAULT_CONFIG_PATH) if DEFAULT_CONFIG_PATH.is_file() else Config()
 
 
 @dataclass
