@@ -69,6 +69,11 @@ RULES: Dict[str, Rule] = {
     "alignment_coarse_size": Rule("int", 100, 4000, meaning="long side (px) of the coarse global-alignment stage"),
     "aspect_ratio_tolerance": Rule("float", 0, 0.5, meaning="maximum relative aspect-ratio difference between photo and CAD render"),
     "min_image_side": Rule("int", 16, 2048, meaning="images with a shorter side (px) are rejected"),
+    "review_margin_softness_mult": Rule("float", 0, 10, meaning="a decision is 'marginal' (flagged for review) when a cue is within this many sigmoid softnesses of its threshold"),
+    "review_min_coverage": Rule("float", 0, 1, meaning="decisions whose fitted outline has less than this in-frame fraction are flagged for review"),
+    "outline_sectors": Rule("int", 3, 36, meaning="number of angular sectors the outline is split into to see where along it the support lies"),
+    "outline_min_samples_per_sector": Rule("int", 1, 1000, meaning="minimum outline samples per sector; fewer sectors are used for short outlines"),
+    "occlusion_min_supported_fraction": Rule("float", 0, 1, lo_open=True, meaning="an ABSENT part whose outline is supported in at least this fraction of sectors is flagged as possibly occluded"),
 }
 
 _MAX_ROTATIONS = 61

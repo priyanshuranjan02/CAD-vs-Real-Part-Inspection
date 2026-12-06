@@ -53,6 +53,31 @@ Each part also gets a plain-English `reason`, for example *"weak edge support al
 
 All thresholds are in `config/default.json`.
 
+### Stage 6: occlusion and uncertainty reporting
+
+The classification above remains `PRESENT`, `ABSENT` or `NOT_VISIBLE`. A later pass adds separate evidence metadata; it does not promote an uncertain decision to another status or change the detector's decision. `presence_score` remains a heuristic detection score, not a calibrated probability.
+
+The evidence categories describe the cues available for each decision:
+
+| Evidence | Meaning | Review |
+|---|---|---|
+| `strong_presence` | Edge and available sibling cues clear their decision margins. | No |
+| `presence_edges_only` | Outline edges pass; there are not enough usable siblings for the appearance comparison. The decision rests on one cue. | Yes |
+| `marginal_presence` | Edge or sibling evidence lies within the configured softness margin. | Yes |
+| `strong_absence` | Outline edge support is clearly below threshold and few outline sectors match. | No |
+| `marginal_absence` | Edge support is below, but near, its threshold. | Yes |
+| `possible_occlusion` | The whole outline fails while at least the configured fraction of angular sectors still has edge support. Coverage or damage is another possible explanation. | Yes |
+| `conflicting_cues` | Outline edges pass, but sibling appearance disagrees. | Yes |
+| `insufficient_coverage` | Too little of the fitted outline is inside the image frame. | Yes |
+| `insufficient_evidence` | The outline is too short or lacks enough sector information to localise support. | Yes |
+| `not_visible` | The CAD mask does not expose the part in this view. | No; it cannot be decided from this view. |
+
+Review margins are multiples of the existing edge and peer sigmoid softness settings. `review_min_coverage` flags a fitted outline that falls below the configured in-frame fraction. The outline is also divided into angular sectors; the sector count adapts to the number of contour samples, empty sectors remain empty, and each sector ratio is capped at 1.5. `occlusion_min_supported_fraction` only identifies a possible occlusion for an `ABSENT` decision when some sectors still match. These are transparent heuristics, not an occlusion segmentation model.
+
+The supplied five-photo set exercises partly covered and cluttered outlines. In deterministic synthetic scenes, a partly covered washer remains `PRESENT` with support in three quarters of its outline sectors; a concentric-ring decoy yields review because edge and sibling cues conflict or because support is localized. A unique part with edge-rich clutter is classified `PRESENT` from edges alone, so Stage 6 flags it for review. A more difficult counterexample is a shifted, photo-realistic part-like decoy: when both its outline and sibling appearance pass, the current cues report `PRESENT` with strong evidence and do not detect that the expected part itself is missing. This is a known false-positive failure case; resolving it needs independent information such as another view or a verifier that can distinguish a real part from a visually matching decoy. Heavy occlusion can also remove all outline evidence and look like a confident absence. The `possible_occlusion` label means “inspect this case,” not that occlusion was identified or solved. A single viewpoint cannot recover evidence that is fully hidden.
+
+The thresholds were evaluated on the supplied five photos, the same set used for the assignment result. They are not independent generalization evidence and should not be treated as production calibration. Review flags are aids for inspection, not accept/reject guarantees.
+
 ## 3. Results on the provided data
 
 | Real image | What was changed | Detected absent | Correct |

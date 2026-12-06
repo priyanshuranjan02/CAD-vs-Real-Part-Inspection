@@ -47,6 +47,12 @@ from .validation import validate_inputs
 
 PRESENT, ABSENT, NOT_VISIBLE = "PRESENT", "ABSENT", "NOT_VISIBLE"
 
+# Evidence categories (PartResult.evidence). They describe how strongly the photo supports the status;
+# they are NOT probabilities and are not calibrated against labelled data.
+EVIDENCE_NO_REVIEW = ("strong_presence", "strong_absence", "not_visible")
+EVIDENCE_ALL = EVIDENCE_NO_REVIEW + ("marginal_presence", "marginal_absence", "possible_occlusion",
+                                     "conflicting_cues", "insufficient_coverage", "insufficient_evidence")
+
 
 @dataclass
 class Config:
@@ -79,6 +85,12 @@ class Config:
     alignment_coarse_size: int = 400           # long side (px) of the coarse alignment stage
     aspect_ratio_tolerance: float = 0.01       # max relative aspect-ratio difference photo vs CAD render
     min_image_side: int = 64                   # images with a shorter side than this are rejected
+    # --- uncertainty metadata (never changes PRESENT/ABSENT/NOT_VISIBLE) ---
+    review_margin_softness_mult: float = 2.0   # "marginal" = within this many softnesses of a threshold
+    review_min_coverage: float = 0.9           # in-frame outline fraction below which a decision is flagged
+    outline_sectors: int = 8                   # angular sectors used to localise the outline support
+    outline_min_samples_per_sector: int = 4    # fewer samples per sector -> fewer sectors for short outlines
+    occlusion_min_supported_fraction: float = 0.25   # ABSENT + at least this share of sectors supported => possible occlusion
 
     def __post_init__(self):
         defaults = {f.name: f.default for f in dataclasses.fields(self)}
@@ -133,6 +145,16 @@ def resolve_config(path: Optional[Path] = None) -> Config:
 
 @dataclass
 class PartResult:
+    """Result for one part of the json.
+
+    ``presence_score`` = sigmoid((edge_ratio - T_e) / s_e) * sigmoid((T_p - peer_distance) / s_p), where the
+    second factor is 1 when fewer than ``peer_min_count`` siblings exist. It is a *heuristic detection score*
+    in [0, 1] that grows with the evidence for presence; it is not a probability, is not calibrated against
+    labelled data and must not be read as a percentage likelihood. The classification itself uses the hard
+    thresholds (edge_ratio >= T_e and peer_distance <= T_p). How much evidence supports that classification
+    is described separately by ``evidence`` / ``needs_review`` / ``review_reasons`` (a score of 0.9 for a part
+    with no siblings is edge evidence only; see ``evidence``).
+    """
     name: str
     stencil_value: int
     type_key: str
@@ -150,6 +172,12 @@ class PartResult:
     dx_px: Optional[float] = None
     dy_px: Optional[float] = None
     rot_deg: Optional[float] = None
+    # --- uncertainty metadata: how much visual evidence supports the status (status itself is unchanged) ---
+    evidence: str = "not_visible"              # see EVIDENCE_* below
+    needs_review: bool = False                 # True when the evidence is marginal, conflicting or insufficient
+    review_reasons: List[str] = field(default_factory=list)
+    outline_support: Optional[float] = None    # fraction of outline sectors whose edge ratio passes the threshold
+    sector_ratios: Optional[List[float]] = None  # edge ratio per outline sector (template frame, from -pi)
     # internal (not serialised)
     _pose: Optional[tuple] = field(default=None, repr=False)
 
@@ -182,9 +210,103 @@ class InspectionResult:
             c[p.status] += 1
         return c
 
+    def review_counts(self) -> Dict[str, int]:
+        """Decisions flagged for human review, per status (NOT_VISIBLE parts are never flagged: they
+        are a viewpoint limitation, not a doubtful decision)."""
+        c = {PRESENT: 0, ABSENT: 0, NOT_VISIBLE: 0}
+        for p in self.parts:
+            c[p.status] += int(p.needs_review)
+        return c
+
 
 def _sigmoid(x: float) -> float:
     return float(1.0 / (1.0 + np.exp(-x)))
+
+
+def _sector_ratios(tpl, resp: Optional[np.ndarray], n_sectors: int, min_per_sector: int,
+                   ref: float) -> Optional[List[Optional[float]]]:
+    """Edge ratio (as for the whole outline) for each angular sector of the outline.
+
+    Sectors are taken around the part centroid in the template frame, starting at -pi. Short outlines use
+    fewer sectors (>= ``min_per_sector`` samples each); None if fewer than 3 sectors are possible. Sectors
+    without samples are None. Out-of-frame samples count as zero (as in the whole-outline score).
+    """
+    if resp is None:
+        return None
+    resp = np.asarray(resp)
+    xs, ys = np.asarray(tpl.xs), np.asarray(tpl.ys)
+    if (resp.ndim != 1 or resp.size == 0 or xs.ndim != 1 or ys.ndim != 1
+            or len(xs) != len(ys) or len(resp) != len(xs)
+            or not np.isfinite(ref) or ref <= 0 or n_sectors < 3):
+        return None
+    min_per_sector = max(1, min_per_sector)
+    k = min(n_sectors, len(resp) // min_per_sector)
+    if k < 3:
+        return None
+    ang = np.arctan2(ys - tpl.cy, xs - tpl.cx)
+    idx = np.minimum(((ang + np.pi) / (2 * np.pi) * k).astype(int), k - 1)
+    out: List[Optional[float]] = []
+    for j in range(k):
+        m = idx == j
+        out.append(float(min(resp[m].mean() / ref, 1.5)) if int(m.sum()) >= min_per_sector else None)
+    return out if sum(x is not None for x in out) >= 3 else None
+
+
+def _assess_evidence(r: PartResult, cfg: "Config", n_samples: int) -> None:
+    """Fill evidence / needs_review / review_reasons. Only describes how well the photo supports
+    ``r.status``; it never changes the status. Thresholds are the detector's own (edge ratio, sibling
+    distance) plus a margin of ``review_margin_softness_mult`` sigmoid softnesses.
+    """
+    if r.status == NOT_VISIBLE:
+        r.evidence = "not_visible"
+        r.needs_review = False
+        r.review_reasons = []
+        return
+    thr, thr_p = cfg.edge_ratio_threshold, cfg.peer_distance_threshold
+    m_e = cfg.review_margin_softness_mult * cfg.edge_ratio_softness
+    m_p = cfg.review_margin_softness_mult * cfg.peer_softness
+    er, pd, cov = r.edge_ratio, r.peer_distance, r.contour_coverage
+    reasons: List[str] = []
+    if cov is not None and cov < cfg.review_min_coverage:
+        ev = "insufficient_coverage"
+        reasons.append(f"only {cov:.0%} of the fitted outline lies inside the photo (review below "
+                       f"{cfg.review_min_coverage:.0%}); the part may be cut off by the frame")
+    elif r.sector_ratios is None or r.outline_support is None:
+        ev = "insufficient_evidence"
+        reasons.append(f"the outline has only {n_samples} samples at the working resolution, too few to "
+                       "localise the evidence along it")
+    elif r.status == PRESENT:
+        if er < thr + m_e:
+            reasons.append(f"edge ratio {er:.2f} is within {m_e:.2f} of the {thr:.2f} threshold")
+        if pd is not None and pd > thr_p - m_p:
+            reasons.append(f"sibling distance {pd:.2f} is within {m_p:.2f} of the {thr_p:.2f} limit")
+        if pd is None and not reasons:
+            ev = "presence_edges_only"
+            reasons.append("no comparable sibling appearance evidence is available; presence rests on outline edges alone")
+        else:
+            ev = "marginal_presence" if reasons else "strong_presence"
+    else:  # ABSENT
+        geo_ok = er >= thr
+        if geo_ok:      # edges match the CAD outline, the appearance check disagrees
+            ev = "conflicting_cues"
+            reasons.append(f"outline edges match (ratio {er:.2f}) but the appearance differs from sibling parts "
+                           f"(distance {pd:.2f} > {thr_p:.2f}): the two cues disagree")
+        else:
+            ratios = [x for x in r.sector_ratios if x is not None]
+            n_ok = sum(x >= thr for x in ratios)
+            if r.outline_support >= cfg.occlusion_min_supported_fraction:
+                ev = "possible_occlusion"
+                reasons.append(f"{n_ok} of {len(ratios)} outline sectors still match the CAD outline although the "
+                               "whole outline does not: the part may be partly covered or damaged rather than missing")
+                if er > thr - m_e:
+                    reasons.append(f"edge ratio {er:.2f} is also only {thr - er:.2f} below the {thr:.2f} threshold")
+            elif er > thr - m_e:
+                ev = "marginal_absence"
+                reasons.append(f"edge ratio {er:.2f} is only {thr - er:.2f} below the {thr:.2f} threshold")
+            else:
+                ev = "strong_absence"
+    r.evidence, r.review_reasons = ev, reasons
+    r.needs_review = ev not in EVIDENCE_NO_REVIEW
 
 
 def _lab_hist(lab: np.ndarray, m: np.ndarray) -> Optional[np.ndarray]:
@@ -317,4 +439,15 @@ def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: Lis
             if not peer_ok:
                 why.append(f"appearance differs from sibling parts (distance {r.peer_distance:.2f})")
             r.reason = "; ".join(why)
+
+    # ---- pass 3: uncertainty metadata (describes the evidence; never changes a status) -----
+    for i, w in work.items():
+        r = results[i]
+        ratios = _sector_ratios(w["tpl"], w["pose"].sample_resp, cfg.outline_sectors,
+                                cfg.outline_min_samples_per_sector, ref)
+        if ratios is not None:
+            valid = [x for x in ratios if x is not None]
+            r.sector_ratios = [None if x is None else round(x, 3) for x in ratios]
+            r.outline_support = sum(x >= cfg.edge_ratio_threshold for x in valid) / len(valid)
+        _assess_evidence(r, cfg, len(w["tpl"].xs))
     return InspectionResult(results, regions, real, info)

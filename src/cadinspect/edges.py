@@ -14,8 +14,8 @@ For each part we therefore:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Sequence, Tuple
+from dataclasses import dataclass, field
+from typing import Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -43,6 +43,9 @@ class PoseMatch:
     dy: float
     rot: float             # in-plane rotation about the part centroid (radians)
     coverage: float = 1.0  # fraction of the outline samples that fall inside the photo at this pose
+    # oriented-edge response of every outline sample at this pose (0 for samples outside the photo),
+    # in template order; lets callers see *where* along the outline the support is
+    sample_resp: Optional[np.ndarray] = field(default=None, repr=False, compare=False)
 
 
 def gradient_field(bgr: np.ndarray, region_mask: np.ndarray, norm_percentile: float = 97.0,
@@ -107,6 +110,14 @@ def _eval(R: np.ndarray, tpl: ContourTemplate, ox: int, oy: int, offs_x: np.ndar
     re-used the same border pixels and a pose pushed out of the frame could score artificially
     high; for outlines that are fully in frame the result is unchanged (bit-identical).
     """
+    resp, valid = _gather(R, tpl, ox, oy, offs_x, offs_y, rot)
+    score = resp.sum(1) / resp.shape[1]
+    return (score, valid.mean(1)) if with_coverage else score
+
+
+def _gather(R: np.ndarray, tpl: ContourTemplate, ox: int, oy: int, offs_x: np.ndarray,
+            offs_y: np.ndarray, rot: float):
+    """Per-sample oriented responses (n_shifts, n_samples) and the in-frame mask; out-of-frame -> 0."""
     n_bins, h, w = R.shape
     c, s = np.cos(rot), np.sin(rot)
     X0 = tpl.cx + c * (tpl.xs - tpl.cx) - s * (tpl.ys - tpl.cy) - ox
@@ -117,8 +128,7 @@ def _eval(R: np.ndarray, tpl: ContourTemplate, ox: int, oy: int, offs_x: np.ndar
     valid = (Xi >= 0) & (Xi < w) & (Yi >= 0) & (Yi < h)
     resp = R[b[None, :], np.clip(Yi, 0, h - 1), np.clip(Xi, 0, w - 1)]   # clip only keeps the gather in range
     resp[~valid] = 0.0
-    score = resp.sum(1) / resp.shape[1]
-    return (score, valid.mean(1)) if with_coverage else score
+    return resp, valid
 
 
 def pose_search(field: GradientField, tpl: ContourTemplate, radius: int,
@@ -153,8 +163,8 @@ def pose_search(field: GradientField, tpl: ContourTemplate, radius: int,
             best = PoseMatch(float(sc[i]), float(GX[i]), float(GY[i]), float(rot), float(cov[i]))
     if best.score < 0:      # every candidate pose pushed too much of the outline out of the frame
         z = np.zeros(1)
-        cov0 = _eval(R, tpl, x0, y0, z, z, 0.0, with_coverage=True)[1][0]
-        return PoseMatch(0.0, 0.0, 0.0, 0.0, float(cov0))
+        resp0, valid0 = _gather(R, tpl, x0, y0, z, z, 0.0)
+        return PoseMatch(0.0, 0.0, 0.0, 0.0, float(valid0.mean()), resp0[0].copy())
     if step > 1:
         f = np.arange(-1, 2)
         FX, FY = np.meshgrid(f, f)
@@ -164,6 +174,8 @@ def pose_search(field: GradientField, tpl: ContourTemplate, radius: int,
         i = int(sc.argmax())
         if sc[i] > best.score:
             best = PoseMatch(float(sc[i]), float(FX[i]), float(FY[i]), best.rot, float(cov[i]))
+    resp, _ = _gather(R, tpl, x0, y0, np.array([best.dx]), np.array([best.dy]), best.rot)
+    best.sample_resp = resp[0].copy()
     return best
 
 

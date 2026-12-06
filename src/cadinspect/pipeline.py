@@ -22,6 +22,8 @@ def _slug(s: str) -> str:
 
 
 _INPUT_ERRORS = (InputValidationError, FileNotFoundError)
+SUMMARY_FIELDS = ["sample", "real_image", "present", "absent", "not_visible", "absent_parts",
+                  "needs_review", "needs_review_parts"]
 
 
 def _record_failure(failures: Optional[List[Dict]], sample: Sample, real: Optional[Path], err: Exception) -> None:
@@ -94,9 +96,12 @@ def run(samples: List[Sample], out_root: Path, cfg: Optional[Config] = None, htm
         c = e["result"].counts()
         rows.append({"sample": e["sample"], "real_image": e["real_name"], "present": c[PRESENT],
                      "absent": c[ABSENT], "not_visible": c[NOT_VISIBLE],
-                     "absent_parts": "; ".join(p.name for p in e["result"].parts if p.status == ABSENT)})
+                     "absent_parts": "; ".join(p.name for p in e["result"].parts if p.status == ABSENT),
+                     # uncertainty metadata, appended after the original columns
+                     "needs_review": sum(e["result"].review_counts().values()),
+                     "needs_review_parts": "; ".join(p.name for p in e["result"].parts if p.needs_review)})
     with open(out_root / "summary.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["sample"])
+        w = csv.DictWriter(f, fieldnames=SUMMARY_FIELDS)
         w.writeheader(); w.writerows(rows)
     (out_root / "summary.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     if html and entries:
