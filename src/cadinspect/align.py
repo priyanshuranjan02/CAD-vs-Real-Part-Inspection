@@ -36,8 +36,7 @@ stay a few tens of MB regardless of image size (the previous implementation
 built one (n_shifts x n_points) matrix: several GB-scale temporaries on
 12 MP photos).
 
-NOTE: out-of-frame contour samples are still clipped to the image border here
-exactly as in ``edges._eval``; boundary handling is a separate, later fix.
+Out-of-frame contour samples count as zero response (see ``edges._eval``).
 """
 from __future__ import annotations
 
@@ -125,7 +124,8 @@ def _score_shifts(lv: _Level, X: np.ndarray, Y: np.ndarray, b: np.ndarray,
     """Mean oriented-edge response of the contour for every shift (gx[i], gy[i]).
 
     Processed in chunks of shifts so memory stays bounded (see _CHUNK_ELEMENTS).
-    Out-of-frame samples are clipped to the border (legacy behaviour).
+    Samples that fall outside the image contribute zero (they are not clipped onto border pixels,
+    which would inflate the score); fully in-frame outlines score exactly as before.
     """
     n_bins, h, w = lv.R.shape
     flat = lv.R.reshape(-1)
@@ -136,9 +136,12 @@ def _score_shifts(lv: _Level, X: np.ndarray, Y: np.ndarray, b: np.ndarray,
     for i in range(0, len(gx), step):
         sx = gx[i:i + step, None]
         sy = gy[i:i + step, None]
-        Xi = np.clip(np.round(X[None, :] + sx), 0, w - 1).astype(np.int64)
-        Yi = np.clip(np.round(Y[None, :] + sy), 0, h - 1).astype(np.int64)
-        out[i:i + step] = flat[base[None, :] + Yi * w + Xi].mean(1)
+        Xi = np.round(X[None, :] + sx).astype(np.int64)
+        Yi = np.round(Y[None, :] + sy).astype(np.int64)
+        valid = (Xi >= 0) & (Xi < w) & (Yi >= 0) & (Yi < h)
+        resp = flat[base[None, :] + np.clip(Yi, 0, h - 1) * w + np.clip(Xi, 0, w - 1)]
+        resp[~valid] = 0.0
+        out[i:i + step] = resp.mean(1)
     return out
 
 

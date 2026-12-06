@@ -67,6 +67,7 @@ class Config:
     peer_distance_threshold: float = 0.47
     peer_softness: float = 0.05
     global_alignment: bool = True
+    min_contour_coverage: float = 0.6          # poses with less of the outline inside the photo are rejected
     global_rotation_max_deg: float = 5.0       # bounded global in-plane rotation search (+-)
     global_rotation_step_deg: float = 1.0      # coarse rotation grid step
     global_rotation_min_gain: float = 0.01     # rotation must beat the best 0-deg fit by this much
@@ -97,6 +98,7 @@ class PartResult:
     edge_ratio: Optional[float] = None
     peer_distance: Optional[float] = None
     n_peers: int = 0
+    contour_coverage: Optional[float] = None   # fraction of the fitted outline inside the photo frame
     dx_px: Optional[float] = None
     dy_px: Optional[float] = None
     rot_deg: Optional[float] = None
@@ -210,13 +212,14 @@ def inspect(real: np.ndarray, cad: np.ndarray, labels: np.ndarray, part_map: Lis
             radius = int(np.clip(cfg.search_radius_frac * eqd, cfg.search_radius_min, cfg.search_radius_max))
             rots = cfg.rotations_deg
         pm = pose_search(gfield, tpl, radius, rots, cfg.orientation_bins,
-                         cfg.orientation_selectivity, cfg.response_spread)
+                         cfg.orientation_selectivity, cfg.response_spread, cfg.min_contour_coverage)
         A = pose_matrix(tpl.cx, tpl.cy, pm.dx, pm.dy, pm.rot)
         fitted = cv2.warpAffine(mw, A, ws, flags=cv2.INTER_NEAREST)
         fitted = cv2.erode(fitted, np.ones((3, 3), np.uint8))
         work[i] = {"large": large, "pose": pm, "tpl": tpl, "hist": _lab_hist(lab_w, fitted),
                    "area_w": int(mw.sum())}
         res.edge_support = pm.score
+        res.contour_coverage = pm.coverage
         res.dx_px, res.dy_px, res.rot_deg = pm.dx / s, pm.dy / s, float(np.rad2deg(pm.rot))
         res._pose = (tpl.cx / s, tpl.cy / s, pm.dx / s, pm.dy / s, pm.rot)
 

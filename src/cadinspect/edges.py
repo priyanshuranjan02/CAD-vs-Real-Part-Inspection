@@ -42,6 +42,7 @@ class PoseMatch:
     dx: float              # translation (working-scale pixels)
     dy: float
     rot: float             # in-plane rotation about the part centroid (radians)
+    coverage: float = 1.0  # fraction of the outline samples that fall inside the photo at this pose
 
 
 def gradient_field(bgr: np.ndarray, region_mask: np.ndarray, norm_percentile: float = 97.0,
@@ -97,22 +98,38 @@ def contour_template(mask: np.ndarray, max_points: int = 3000) -> ContourTemplat
 
 
 def _eval(R: np.ndarray, tpl: ContourTemplate, ox: int, oy: int, offs_x: np.ndarray,
-          offs_y: np.ndarray, rot: float) -> np.ndarray:
+          offs_y: np.ndarray, rot: float, with_coverage: bool = False):
+    """Contour support for every translation (offs_x[i], offs_y[i]) at one rotation.
+
+    Score = (sum of the oriented responses at the outline samples) / (number of ALL samples).
+    A sample that falls outside the image contributes zero and lowers ``coverage`` (the in-frame
+    fraction). Earlier versions clipped such samples to the nearest border pixel, so many samples
+    re-used the same border pixels and a pose pushed out of the frame could score artificially
+    high; for outlines that are fully in frame the result is unchanged (bit-identical).
+    """
     n_bins, h, w = R.shape
     c, s = np.cos(rot), np.sin(rot)
     X0 = tpl.cx + c * (tpl.xs - tpl.cx) - s * (tpl.ys - tpl.cy) - ox
     Y0 = tpl.cy + s * (tpl.xs - tpl.cx) + c * (tpl.ys - tpl.cy) - oy
     b = np.round(np.mod(tpl.theta + rot, np.pi) / (np.pi / n_bins)).astype(np.int64) % n_bins
-    Xi = np.clip(np.round(X0[None, :] + offs_x[:, None]).astype(np.int64), 0, w - 1)
-    Yi = np.clip(np.round(Y0[None, :] + offs_y[:, None]).astype(np.int64), 0, h - 1)
-    return R[b[None, :], Yi, Xi].mean(1)
+    Xi = np.round(X0[None, :] + offs_x[:, None]).astype(np.int64)
+    Yi = np.round(Y0[None, :] + offs_y[:, None]).astype(np.int64)
+    valid = (Xi >= 0) & (Xi < w) & (Yi >= 0) & (Yi < h)
+    resp = R[b[None, :], np.clip(Yi, 0, h - 1), np.clip(Xi, 0, w - 1)]   # clip only keeps the gather in range
+    resp[~valid] = 0.0
+    score = resp.sum(1) / resp.shape[1]
+    return (score, valid.mean(1)) if with_coverage else score
 
 
 def pose_search(field: GradientField, tpl: ContourTemplate, radius: int,
                 rotations_deg: Sequence[float], n_bins: int = 16, selectivity: int = 8,
-                spread: int = 3) -> PoseMatch:
+                spread: int = 3, min_coverage: float = 0.6) -> PoseMatch:
     """Exhaustive search over translations in [-radius, radius]^2 and the given
-    rotations, coarse (step 2) then refined (step 1) around the best pose."""
+    rotations, coarse (step 2) then refined (step 1) around the best pose.
+
+    Poses that leave less than ``min_coverage`` of the outline inside the photo are rejected. If every
+    pose is rejected the part gets score 0 and the coverage of the un-shifted outline.
+    """
     if len(tpl.xs) == 0:
         return PoseMatch(0.0, 0.0, 0.0, 0.0)
     H, W = field.strength.shape
@@ -129,18 +146,24 @@ def pose_search(field: GradientField, tpl: ContourTemplate, radius: int,
     best = PoseMatch(-1.0, 0, 0, 0)
     for rd in rotations_deg:
         rot = np.deg2rad(rd)
-        sc = _eval(R, tpl, x0, y0, GX, GY, rot)
+        sc, cov = _eval(R, tpl, x0, y0, GX, GY, rot, with_coverage=True)
+        sc = np.where(cov >= min_coverage, sc, -1.0)
         i = int(sc.argmax())
         if sc[i] > best.score:
-            best = PoseMatch(float(sc[i]), float(GX[i]), float(GY[i]), float(rot))
+            best = PoseMatch(float(sc[i]), float(GX[i]), float(GY[i]), float(rot), float(cov[i]))
+    if best.score < 0:      # every candidate pose pushed too much of the outline out of the frame
+        z = np.zeros(1)
+        cov0 = _eval(R, tpl, x0, y0, z, z, 0.0, with_coverage=True)[1][0]
+        return PoseMatch(0.0, 0.0, 0.0, 0.0, float(cov0))
     if step > 1:
         f = np.arange(-1, 2)
         FX, FY = np.meshgrid(f, f)
         FX = FX.ravel() + best.dx; FY = FY.ravel() + best.dy
-        sc = _eval(R, tpl, x0, y0, FX, FY, best.rot)
+        sc, cov = _eval(R, tpl, x0, y0, FX, FY, best.rot, with_coverage=True)
+        sc = np.where(cov >= min_coverage, sc, -1.0)
         i = int(sc.argmax())
         if sc[i] > best.score:
-            best = PoseMatch(float(sc[i]), float(FX[i]), float(FY[i]), best.rot)
+            best = PoseMatch(float(sc[i]), float(FX[i]), float(FY[i]), best.rot, float(cov[i]))
     return best
 
 
